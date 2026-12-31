@@ -220,6 +220,30 @@ public class WaitForMatchTest
         Assert.Equal(1, handler.CountOf("/leave"));
     }
 
+    [Theory]
+    [InlineData("5xx", 1)]
+    [InlineData("dropped", 1)]
+    [InlineData("page", 1)]
+    [InlineData("refused", 0)]
+    public async Task LeavesWhenTheJoinMayHaveGoneThrough(string join, int leaves)
+    {
+        var handler = new FakeHandler();
+        _ = join switch
+        {
+            "5xx" => handler.Status(HttpStatusCode.BadGateway),
+            "dropped" => handler.Fail(),
+            "page" => handler.Text("<html>sign in</html>"),
+            _ => handler.Status(HttpStatusCode.Conflict),
+        };
+        handler.Json("{}");
+        using var client = new TopClient(Fixture.BaseUrl, "piole", Fixture.Golden, handler: handler);
+
+        await Assert.ThrowsAnyAsync<TopException>(() => client.WaitForMatchAsync("duel", interval: Tick));
+
+        Assert.Equal(leaves, handler.CountOf("/leave"));
+        Assert.Equal(0, handler.CountOf("/match-status"));
+    }
+
     [Fact]
     public async Task EndsWhenTheServiceDropsTheSearch()
     {

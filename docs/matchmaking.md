@@ -161,6 +161,9 @@ Step by step, from `TopClient.cs:282-354`:
    place. A refused join (`404` unregistered queue, `400` oversized party, `403` wrong scope)
    throws at once — nothing was joined, so there is nothing to leave
    (`WaitForMatchTest.StopsAtOnceWhenTheJoinIsRefused`).
+   A join that fails without a clear refusal (a 5xx, a dropped connection, an answer that is not
+   Top's) may have gone through, so the client leaves the queue before it rethrows
+   (`WaitForMatchTest.LeavesWhenTheJoinMayHaveGoneThrough`).
 5. **Poll `GetMatchStatusAsync`** every `interval` (default `DefaultPollInterval = 1 s`,
    `TopClient.cs:28-29`). Each *successful* poll is reported to `onStatus` — an
    `IProgress<MatchStatus>`; failed polls report nothing. A `matched` status with a match returns

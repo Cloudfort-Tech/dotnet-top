@@ -276,7 +276,8 @@ public sealed class TopClient : IDisposable
     /// A dropped connection, a 5xx and an unreadable answer are waited out, because the player stays queued
     /// while Top is briefly unreachable. When time runs out, or Top says the search is over
     /// (<c>idle</c> twice in a row), the client leaves the queue before it throws, so a search that
-    /// ends does not strand the account in the pool. Cancelling <paramref name="cancellationToken"/>
+    /// ends does not strand the account in the pool. It also leaves when the join fails without a clear
+    /// refusal, since that join may have gone through. Cancelling <paramref name="cancellationToken"/>
     /// propagates and does not unjoin, since a cancelled task cannot await the leave.
     /// </summary>
     /// <param name="queueId">The queue to search.</param>
@@ -312,7 +313,17 @@ public sealed class TopClient : IDisposable
             ?? (request.MaxWaitMs is int waitMs ? TimeSpan.FromMilliseconds(waitMs) : (TimeSpan?)null)
             ?? DefaultMatchWait;
 
-        await JoinQueueAsync(queueId, body, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await JoinQueueAsync(queueId, body, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is ApiException { IsTransient: true } or NetworkException or ResponseException)
+        {
+            // Without a clear refusal the join may have gone through, and nobody would poll it.
+            await TryLeaveAsync(queueId, body.PlayerId!).ConfigureAwait(false);
+            throw;
+        }
+
         var deadline = DateTimeOffset.UtcNow + budget;
         var idlePolls = 0;
 
