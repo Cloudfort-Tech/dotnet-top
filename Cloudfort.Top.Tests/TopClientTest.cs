@@ -317,6 +317,23 @@ public class TopClientTest
     // ----------------------------------------------------------------------- errors
 
     [Theory]
+    [InlineData("<html>sign in to the wifi</html>")]
+    [InlineData("[1]")]
+    [InlineData("null")]
+    [InlineData("""{"value":"many"}""")]
+    public async Task ASuccessThatIsNotTopsAnswerIsAnError(string body)
+    {
+        using var client = Fixture.Client(new FakeHandler().Text(body));
+
+        var error = await Assert.ThrowsAsync<ResponseException>(() =>
+            client.SubmitScoreAsync("daily", new ScoreSubmission { PlayerId = "uid-a", Value = 5 }));
+
+        Assert.IsAssignableFrom<TopException>(error);
+        Assert.Equal("/v1/games/piole/leaderboards/daily/scores", error.Path);
+        Assert.NotNull(error.Body);
+    }
+
+    [Theory]
     [InlineData(401, "api key or player token required")]
     [InlineData(403, "this endpoint needs the game key")]
     [InlineData(403, "you cannot report for another player")]

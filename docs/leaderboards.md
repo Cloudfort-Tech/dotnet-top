@@ -74,8 +74,8 @@ foreach (var rating in after.Ratings)    // { PlayerId, Value } — the new rati
 }
 ```
 
-The server checks 2–16 players and the winner's id shape before doing any arithmetic
-(`handler.go:342-355`); a player with no row on the board seeds at 1000.
+The server checks 2–16 different players and that the winner is one of them before doing any
+arithmetic, and answers `400` otherwise. A draw counts under `Draws` and ends a streak; a player with no row on the board seeds at 1000.
 
 ### The optional fields on a score submission
 
@@ -90,7 +90,7 @@ every accepted submit (`redis.go:172-207`):
 | `streak` | written over the stored streak, and raises `best_streak` when larger |
 | `username` | cleaned and stored when non-empty |
 | `games` | increments on every submit, win or not |
-| `played_at` | accepted on the wire; the score path stamps the stats with the current time (`redis.go:199`) |
+| `played_at` | unix seconds; becomes the row's `updated_at` when it lies in the past |
 
 `SubmitScoreAsync` returns `201` with the same `PlayerRankResponse` as `GetPlayerRankAsync`,
 except `Value`, which is the value that now stands in the ranking — on a `high_score` board that
@@ -116,7 +116,8 @@ await top.SaveLeaderboardAsync(new LeaderboardInput
 `ttl_seconds` is validated at save: more than one year is `400 ttl_seconds must be at most one
 year` (cap `60*60*24*366`, `handler.go:103-106`), and a negative value is floored to 0 on the
 model (`models.go:60-61`). An unknown kind is `400 unsupported kind` (`handler.go:99-102`).
-After expiry the board is simply gone: `404 leaderboard not found` is the expected answer, not an
+The period counts from the last save of the board, scores do not extend it, and values, counters and
+history expire together with it. After expiry the board is simply gone: `404 leaderboard not found` is the expected answer, not an
 outage. Your code picks the id for the current period; minting that id on first write of the week
 is a `SaveLeaderboardAsync` away.
 
@@ -143,7 +144,7 @@ with each parameter, from `handler.go:164-190`:
 
 `RankResponse` (`Types.cs:141-169`) carries `LeaderboardId`, `Game`, `Kind`, `Direction`,
 `Season`, `Entries`, `Total`, `Page`, `PageSize`. Each `Entry` is
-`{ PlayerId, Username?, Value, Rank, Tier?, Wins, Losses, Streak, BestStreak, Games, UpdatedAt }`.
+`{ PlayerId, Username?, Value, Rank, Tier?, Wins, Losses, Draws, Streak, BestStreak, Games, UpdatedAt }`.
 `Tier` is filled only on an `elo` board, from the rating (`handler.go:245-247`). An empty board
 answers `200` with `Entries: []`, `Total: 0`; a board that does not exist answers
 `404 leaderboard not found` (`handler.go:514-529`).

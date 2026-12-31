@@ -92,12 +92,16 @@ Party semantics, exactly:
   `400 party_size exceeds this queue's max_players` (`match_handler.go:144-147`). Without a
   `party_id` the size is never compared (`queue.go:467-471`), so a solo search cannot be refused
   that way.
+- Every member sends the same `party_size`. A different one, or one member too many, is
+  `409 party is already full or was queued with another party_size`.
+- Whoever knows a `party_id` can join the party: make it random, and give it to the members only.
 - An incomplete party waits. The matcher folds queue entries into groups by `party_id` and skips
   a seed that is not complete (`matcher/matcher.go:133-137`, `matcher.go:170`), so two friends
   and a missing third sit out rather than being dealt apart.
 - A matched `Match` carries `party_ids` parallel to `players` — one entry per player, empty
   string for a solo search — which is how a team game keeps a party on one side
-  (`Types.cs:486-488`).
+  (`Types.cs:486-488`). A player token sees its own party id and `other-party-1`, `other-party-2`, …
+  for the others; the game key sees the real ids.
 - A player waits in one queue per game at a time: a second join clears the membership left in the
   previous queue and abandons any code they still held (`queue.go:236-252`).
 
@@ -117,7 +121,7 @@ player token may only ask about its own account — the answer carries a code �
 | --- | --- | --- |
 | `MatchPhases.Waiting` | `QueueId`, `Position`, `QueueSize`, `WaitMs` | still in the queue; `WaitMs` is time since the join |
 | `MatchPhases.Matched` | `QueueId`, `Match` | the whole pairing is inlined; no position or wait fields |
-| `MatchPhases.Idle` | none of the above | no queue entry and no held code |
+| `MatchPhases.Idle` | none of the above | not queued, past `max_wait_ms`, or the code expired |
 
 `matched` is checked first and wins: a player who holds a live code gets it back even though
 their queue entry is gone (`match_handler.go:251-261`). Every field but `status` can be absent on
@@ -150,22 +154,27 @@ Step by step, from `TopClient.cs:282-354`:
    `DefaultMatchWait = 60 s` (`TopClient.cs:31-32,302-304`). The budget is deliberately *not*
    the server's clamped value: pass `MaxWaitMs = 7_200_000` and the service caps the entry at
    1 800 000 while the loop would keep polling for two hours — bound it with `timeout` too if you
-   want both capped.
+   want both capped. A `timeout` without a `MaxWaitMs` is also sent as `max_wait_ms`, so the
+   service searches for as long as the caller waits.
 4. **Join once.** The join is never retried: a fresh join stamps `joined_at` afresh and puts the
    player back at the tail of the FIFO set (`queue.go:218, 255`), so replaying it loses their
    place. A refused join (`404` unregistered queue, `400` oversized party, `403` wrong scope)
    throws at once — nothing was joined, so there is nothing to leave
    (`WaitForMatchTest.StopsAtOnceWhenTheJoinIsRefused`).
+   A join that fails without a clear refusal (a 5xx, a dropped connection, an answer that is not
+   Top's) may have gone through, so the client leaves the queue before it rethrows
+   (`WaitForMatchTest.LeavesWhenTheJoinMayHaveGoneThrough`).
 5. **Poll `GetMatchStatusAsync`** every `interval` (default `DefaultPollInterval = 1 s`,
    `TopClient.cs:28-29`). Each *successful* poll is reported to `onStatus` — an
    `IProgress<MatchStatus>`; failed polls report nothing. A `matched` status with a match returns
    the `Match` (`TopClient.cs:325-333`).
 6. **Failures split by kind.** A `NetworkException` or an `ApiException` with `IsTransient`
-   (5xx) is waited out, because the player stays queued while Top is briefly unreachable
+   (5xx) or a `ResponseException` is waited out, because the player stays queued while Top is briefly unreachable
    (`WaitForMatchTest.WaitsOutATransientOutage`). Any other `ApiException` — a 4xx — ends the
-   search at once, and it is rethrown as-is, not turned into a timeout, including on the tick
-   whose next poll would have crossed the deadline (`TopClient.cs:315-323`).
-7. **At the deadline: leave, then throw.** The client calls `LeaveQueueAsync` with
+   search at once, and it is rethrown as-is, not turned into a timeout. An outage that lasts
+   until the deadline is rethrown too, after the client has tried to leave the queue (`TopClient.cs:315-323`).
+7. **At the deadline, or after two `idle` answers in a row: leave, then throw.** Two `idle`
+   answers mean the service has ended the search, for example at the queue's own default wait. The client calls `LeaveQueueAsync` with
    `CancellationToken.None` (errors swallowed — a queue that will not take the leave is not worth
    a second error, `TopClient.cs:338-345`, `ATimeoutSurvivesAFailingLeave`), then throws
    `ApiException` with `Status = 408`, a message like `no match in duel within 20000ms`, and

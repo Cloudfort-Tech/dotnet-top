@@ -1,12 +1,12 @@
 # Errors and retries
 
-This page is for the person writing the `catch` blocks: which four exception types exist, why an
+This page is for the person writing the `catch` blocks: which five exception types exist, why an
 `ApiException.Message` is a sentence you can paste into a bug report, which of the service's
 guard texts mean what, and which failures are safe to repeat. The SDK throws and never swallows:
 no status is translated away, and nothing retries on its own except the polls inside
 `WaitForMatchAsync`.
 
-## The four types
+## The types
 
 All declared in `Cloudfort.Top/Exceptions.cs`; `TopException` is the base, so one `catch (TopException)`
 covers the client.
@@ -16,6 +16,7 @@ covers the client.
 | `TopException` | base of everything below | — |
 | `ConfigException` (`sealed`) | before a request goes out: a bad address, namespace, id, or token input | — |
 | `ApiException` (`sealed`) | Top answered non-2xx (and `408`, synthesized by `WaitForMatchAsync`) | `Status`, `Path`, `Body` |
+| `ResponseException` (`sealed`) | a 2xx whose body is not Top's: a captive portal, a proxy page, a wrong base URL | `Path`, `Body` |
 | `NetworkException` (`sealed`) | the request never reached Top, or never came back | `Path`, `TimedOut`, `InnerException` |
 
 `ApiException` convenience predicates (`Exceptions.cs:46-53`):

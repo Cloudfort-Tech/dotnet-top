@@ -31,6 +31,9 @@ public sealed class TopClient : IDisposable
     /// <summary>What <see cref="WaitForMatchAsync"/> waits for when the join did not ask for longer.</summary>
     public static readonly TimeSpan DefaultMatchWait = TimeSpan.FromSeconds(60);
 
+    /// <summary>The longest <c>max_wait_ms</c> the service honours.</summary>
+    private const int MaxServiceWaitMs = 30 * 60 * 1000;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
@@ -270,14 +273,16 @@ public sealed class TopClient : IDisposable
     /// exception instead of with a loop of its own.
     ///
     /// A refusal stops at once: the queue is missing, the party is too large, the credential is wrong.
-    /// A dropped connection and a 5xx are waited out, because the player stays queued while Top is
-    /// briefly unreachable. Before a timeout is raised the client leaves the queue, so a search that
-    /// ends does not strand the account in the pool. Cancelling <paramref name="cancellationToken"/>
+    /// A dropped connection, a 5xx and an unreadable answer are waited out, because the player stays queued
+    /// while Top is briefly unreachable. When time runs out, or Top says the search is over
+    /// (<c>idle</c> twice in a row), the client leaves the queue before it throws, so a search that
+    /// ends does not strand the account in the pool. It also leaves when the join fails without a clear
+    /// refusal, since that join may have gone through. Cancelling <paramref name="cancellationToken"/>
     /// propagates and does not unjoin, since a cancelled task cannot await the leave.
     /// </summary>
     /// <param name="queueId">The queue to search.</param>
     /// <param name="join">The join body; its <c>max_wait_ms</c> also sets the ceiling when <paramref name="timeout"/> is null.</param>
-    /// <param name="timeout">How long to keep polling.</param>
+    /// <param name="timeout">How long to keep polling. Also sent as <c>max_wait_ms</c> when the join names none, so Top searches for as long.</param>
     /// <param name="interval">Poll spacing.</param>
     /// <param name="onStatus">Reported on every poll, for a search timer.</param>
     /// <param name="cancellationToken">Stops the search; it does not unjoin, so leave the queue yourself if the account must disappear at once.</param>
@@ -295,16 +300,32 @@ public sealed class TopClient : IDisposable
         // The account is resolved before anything is sent: a search cannot be aimed at nobody, and
         // learning that after the join would leave the account sitting in a queue no one polls.
         var request = join ?? new JoinRequest();
-        var body = request with { PlayerId = Player(request.PlayerId) };
+        var body = request with
+        {
+            PlayerId = Player(request.PlayerId),
+            MaxWaitMs = request.MaxWaitMs
+                ?? (timeout is { } wait ? (int)Math.Clamp(wait.TotalMilliseconds, 1, MaxServiceWaitMs) : null),
+        };
         var poll = interval ?? DefaultPollInterval;
         // The join's own deadline is the ceiling unless the caller names one: a search that outlives
         // the player's patience would keep a slot the service has already given up on.
         var budget = timeout
-            ?? (body.MaxWaitMs is int waitMs ? TimeSpan.FromMilliseconds(waitMs) : (TimeSpan?)null)
+            ?? (request.MaxWaitMs is int waitMs ? TimeSpan.FromMilliseconds(waitMs) : (TimeSpan?)null)
             ?? DefaultMatchWait;
 
-        await JoinQueueAsync(queueId, body, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await JoinQueueAsync(queueId, body, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is ApiException { IsTransient: true } or NetworkException or ResponseException)
+        {
+            // Without a clear refusal the join may have gone through, and nobody would poll it.
+            await TryLeaveAsync(queueId, body.PlayerId!).ConfigureAwait(false);
+            throw;
+        }
+
         var deadline = DateTimeOffset.UtcNow + budget;
+        var idlePolls = 0;
 
         while (true)
         {
@@ -315,12 +336,12 @@ public sealed class TopClient : IDisposable
             {
                 status = await GetMatchStatusAsync(body.PlayerId, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception error) when (error is ApiException or NetworkException or TaskCanceledException)
+            catch (Exception error) when (error is ApiException { IsTransient: true } or NetworkException or ResponseException)
             {
                 // Only an outage is waited out: a refused call will not succeed on the next tick.
-                var waitable = error is ApiException { IsTransient: true } or NetworkException;
-                if (!waitable || DateTimeOffset.UtcNow + poll >= deadline)
+                if (DateTimeOffset.UtcNow + poll >= deadline)
                 {
+                    await TryLeaveAsync(queueId, body.PlayerId!).ConfigureAwait(false);
                     throw;
                 }
             }
@@ -335,24 +356,38 @@ public sealed class TopClient : IDisposable
                 }
             }
 
-            var remaining = deadline - DateTimeOffset.UtcNow;
-            if (remaining <= TimeSpan.Zero)
+            // Top dropped the search, for example at the queue's own default wait. A pairing takes the
+            // player out of the queue as well, so one idle answer alone could be that moment.
+            if (status is not null)
             {
-                try
-                {
-                    await LeaveQueueAsync(queueId, body.PlayerId, CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (TopException)
-                {
-                    // A queue that will not take the leave is not worth a second error.
-                }
+                idlePolls = status.Status == MatchPhases.Idle ? idlePolls + 1 : 0;
+            }
+
+            var remaining = deadline - DateTimeOffset.UtcNow;
+            if (remaining <= TimeSpan.Zero || idlePolls >= 2)
+            {
+                await TryLeaveAsync(queueId, body.PlayerId!).ConfigureAwait(false);
 
                 throw new ApiException(408, Path("match-status"),
-                    $"no match in {queueId} within {(int)budget.TotalMilliseconds}ms",
+                    idlePolls >= 2
+                        ? $"no match in {queueId}: the search is over on the service"
+                        : $"no match in {queueId} within {(int)budget.TotalMilliseconds}ms",
                     new Dictionary<string, object> { ["status"] = "timeout", ["queue_id"] = queueId });
             }
 
             await Task.Delay(remaining < poll ? remaining : poll, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Leaves at the end of a search; a queue that will not take the leave is not worth a second error.</summary>
+    private async Task TryLeaveAsync(string queueId, string playerId)
+    {
+        try
+        {
+            await LeaveQueueAsync(queueId, playerId, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (TopException)
+        {
         }
     }
 
@@ -487,9 +522,7 @@ public sealed class TopClient : IDisposable
 
             if (response.IsSuccessStatusCode)
             {
-                return payload is JsonElement json
-                    ? json.Deserialize<T>(JsonOptions)!
-                    : JsonSerializer.Deserialize<T>("{}", JsonOptions)!;
+                return Read<T>(payload, path);
             }
 
             throw new ApiException((int)response.StatusCode, path, Detail(payload, (int)response.StatusCode), payload);
@@ -501,6 +534,29 @@ public sealed class TopClient : IDisposable
         catch (HttpRequestException error)
         {
             throw new NetworkException(path, $"top request failed: {error.Message}", timedOut: false, inner: error);
+        }
+    }
+
+    /// <summary>
+    /// A 2xx answer as the type the call promises. An empty body has no fields, but a page that is not
+    /// Top's JSON, such as a captive portal's, is an error: read as an answer it would look like a score of 0.
+    /// </summary>
+    private static T Read<T>(object? payload, string path)
+    {
+        try
+        {
+            var value = payload switch
+            {
+                null => JsonSerializer.Deserialize<T>("{}", JsonOptions),
+                JsonElement json => json.Deserialize<T>(JsonOptions),
+                _ => default,
+            };
+
+            return value ?? throw new ResponseException(path, payload);
+        }
+        catch (JsonException error)
+        {
+            throw new ResponseException(path, payload, error);
         }
     }
 
