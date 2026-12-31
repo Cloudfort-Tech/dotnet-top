@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Cloudfort.Top</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <PackageId>Cloudfort.Top</PackageId>
+    <Version>0.1.0</Version>
+    <Description>.NET client SDK for the Top leaderboard, ranking and matchmaking service</Description>
+    <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
+    <Title>Cloudfort.Top (.NET client for the Top service)</Title>
+    <Authors>CloudFort Tech</Authors>
+    <PackageProjectUrl>https://top.cloudfort.ir</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The repo root README is the package page, and the guides ship beside it so an offline
+         consumer still gets the docs. -->
+    <None Include="$(MSBuildThisFileDirectory)..\README.md" Pack="True" PackagePath="\" />
+    <None Include="$(MSBuildThisFileDirectory)..\docs\*.md" Pack="True" PackagePath="docs\" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageTags>top;leaderboard;matchmaking;elo;ranking;game;cloudfort</PackageTags>
+    <!-- PackageId is Cloudfort.Top: the old TopSDK id belongs to an unrelated 2020 package, and this
+         one is free on nuget.org (publish-nuget.ps1 re-checks it). What is still missing is a
+         <RepositoryUrl>, which needs a hosted home for this source tree first; until then the packed
+         nuspec carries an empty <repository type="git" /> node and no source link. -->
+  </PropertyGroup>
+
+</Project>

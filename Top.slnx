@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Cloudfort.Top/Cloudfort.Top.csproj" />
+  <Project Path="Cloudfort.Top.Tests/Cloudfort.Top.Tests.csproj" />
+  <Project Path="Cloudfort.Top.Tools/Cloudfort.Top.Tools.csproj" />
+</Solution>
