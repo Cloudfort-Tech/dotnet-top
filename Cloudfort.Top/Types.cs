@@ -95,7 +95,7 @@ public sealed record LeaderboardInput
     [JsonPropertyName("season")]
     public string? Season { get; init; }
 
-    /// <summary>At most one year; a periodic board is a distinct id with its own TTL.</summary>
+    /// <summary>At most one year, counted from the last save of the board; scores do not extend it.</summary>
     [JsonPropertyName("ttl_seconds")]
     public int? TtlSeconds { get; init; }
 }
@@ -123,6 +123,10 @@ public sealed record Entry
 
     [JsonPropertyName("losses")]
     public int Losses { get; init; }
+
+    /// <summary>Drawn matches on an <c>elo</c> board.</summary>
+    [JsonPropertyName("draws")]
+    public int Draws { get; init; }
 
     [JsonPropertyName("streak")]
     public int Streak { get; init; }
@@ -208,6 +212,10 @@ public sealed record PlayerRankResponse
     [JsonPropertyName("losses")]
     public int Losses { get; init; }
 
+    /// <summary>Drawn matches on an <c>elo</c> board.</summary>
+    [JsonPropertyName("draws")]
+    public int Draws { get; init; }
+
     [JsonPropertyName("streak")]
     public int Streak { get; init; }
 
@@ -250,7 +258,7 @@ public sealed record MatchSubmission
     [JsonPropertyName("players")]
     public IReadOnlyList<string> Players { get; init; } = Array.Empty<string>();
 
-    /// <summary>Empty for a draw.</summary>
+    /// <summary>One of <see cref="Players"/>; empty for a draw.</summary>
     [JsonPropertyName("winner")]
     public string? Winner { get; init; }
 
@@ -441,10 +449,11 @@ public sealed record JoinRequest
     [JsonPropertyName("rating_range")]
     public int? RatingRange { get; init; }
 
+    /// <summary>Whoever knows it can join the party, so make it random and give it to the members only.</summary>
     [JsonPropertyName("party_id")]
     public string? PartyId { get; init; }
 
-    /// <summary>0 and 1 both mean a solo search.</summary>
+    /// <summary>0 and 1 both mean a solo search. Every member sends the same number; another one is refused with 409.</summary>
     [JsonPropertyName("party_size")]
     public int? PartySize { get; init; }
 }
@@ -483,7 +492,10 @@ public sealed record Match
     [JsonPropertyName("players")]
     public IReadOnlyList<string> Players { get; init; } = Array.Empty<string>();
 
-    /// <summary>One entry per player, empty for a solo search: keep a party on one side.</summary>
+    /// <summary>
+    /// One entry per player, empty for a solo search: keep a party on one side. A player token sees its own
+    /// party id and a stand-in (<c>other-party-1</c>) for everybody else's.
+    /// </summary>
     [JsonPropertyName("party_ids")]
     public IReadOnlyList<string>? PartyIds { get; init; }
 

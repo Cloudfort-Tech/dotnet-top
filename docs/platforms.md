@@ -2,7 +2,7 @@
 
 This page is for whoever has to decide whether this SDK fits a given runtime: an ASP.NET Core
 backend (its home ground, verified), or a Unity or Godot client (where the honest answer is
-"not verified — here is what to do instead"). Everything below distinguishes what the 96 tests
+"not verified — here is what to do instead"). Everything below distinguishes what the 107 tests
 and the parity proof actually demonstrate from what they do not.
 
 The package is a plain .NET 10 class library targeting `net10.0` with no dependency beyond the
@@ -79,7 +79,8 @@ library should not be assumed to load there. What *is* verified is the wire cont
 routes, headers, token format and limits in these docs — and the token format itself, which
 `scripts/verify-token-parity.ps1` proves byte-for-byte against the Go verifier. So:
 
-- **A Unity runtime client should talk to Top with `System.Net.Http.HttpClient` directly**,
+- **For a Unity game use the [Unity SDK](https://github.com/Cloudfort-Tech/unity-top-matchmaking-leaderboard).**
+  To write your own client instead, talk to Top with `System.Net.Http.HttpClient` directly,
   following the same contract, or ask the SDK maintainers for a `netstandard2.1` target. Nothing
   in `TopClient.cs` needs runtime features newer than that except `Ident.cs`'s `GeneratedRegex`
   source generation, which has obvious non-source-gen replacements — but that is a future

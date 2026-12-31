@@ -53,6 +53,25 @@ public sealed class ApiException : TopException
     public bool IsTransient => Status >= 500;
 }
 
+/// <summary>
+/// Something answered 2xx with a body that is not Top's: a captive portal, a proxy page, or a wrong
+/// base URL. Whether the call was carried out is unknown.
+/// </summary>
+public sealed class ResponseException : TopException
+{
+    public ResponseException(string path, object? body, Exception? inner = null)
+        : base("the answer is not a Top response", inner!)
+    {
+        Path = path;
+        Body = body;
+    }
+
+    public string Path { get; }
+
+    /// <summary>The decoded JSON body, or the raw text when the answer was not JSON.</summary>
+    public object? Body { get; }
+}
+
 /// <summary>The request never reached Top, or never came back: DNS, TLS, refused, timed out, cancelled.</summary>
 public sealed class NetworkException : TopException
 {

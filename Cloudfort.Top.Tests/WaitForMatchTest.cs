@@ -206,4 +206,64 @@ public class WaitForMatchTest
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             client.WaitForMatchAsync("duel", interval: Tick, timeout: TimeSpan.FromSeconds(30), cancellationToken: cancel.Token));
     }
+
+    [Fact]
+    public async Task LeavesTheQueueWhenAnOutageLastsUntilTheDeadline()
+    {
+        var handler = new FakeHandler().Json("{}").Json("""{"error":"down"}""", (HttpStatusCode)503);
+        using var client = new TopClient(Fixture.BaseUrl, "piole", Fixture.Golden, handler: handler);
+
+        var error = await Assert.ThrowsAsync<ApiException>(() =>
+            client.WaitForMatchAsync("duel", interval: Tick, timeout: TimeSpan.FromMilliseconds(60)));
+
+        Assert.Equal(503, error.Status);
+        Assert.Equal(1, handler.CountOf("/leave"));
+    }
+
+    [Fact]
+    public async Task EndsWhenTheServiceDropsTheSearch()
+    {
+        const string idle = """{"status":"idle"}""";
+        var handler = new FakeHandler().Json("{}").Json(Waiting(1)).Json(idle);
+        using var client = new TopClient(Fixture.BaseUrl, "piole", Fixture.Golden, handler: handler);
+
+        var error = await Assert.ThrowsAsync<ApiException>(() => client.WaitForMatchAsync("duel", interval: Tick));
+
+        Assert.Equal(408, error.Status);
+        Assert.Contains("the search is over", error.Message);
+        Assert.Equal(3, handler.CountOf("/match-status"));
+        Assert.Equal(1, handler.CountOf("/leave"));
+    }
+
+    [Fact]
+    public async Task OneIdleAnswerIsNotTheEnd()
+    {
+        var handler = new FakeHandler().Json("{}").Json("""{"status":"idle"}""").Json(Matched);
+        using var client = new TopClient(Fixture.BaseUrl, "piole", Fixture.Golden, handler: handler);
+
+        Assert.Equal("m-9", (await client.WaitForMatchAsync("duel", interval: Tick)).Code);
+    }
+
+    [Fact]
+    public async Task WaitsOutAPageThatIsNotTops()
+    {
+        var handler = new FakeHandler().Json("{}").Text("<html>sign in</html>").Json(Matched);
+        using var client = new TopClient(Fixture.BaseUrl, "piole", Fixture.Golden, handler: handler);
+
+        Assert.Equal("m-9", (await client.WaitForMatchAsync("duel", interval: Tick)).Code);
+    }
+
+    [Theory]
+    [InlineData(null, 5_000, 5_000)]
+    [InlineData(9_000, 5_000, 9_000)]
+    [InlineData(null, 7_200_000, 1_800_000)]
+    public async Task AsksTheServiceToSearchForAsLongAsTheCallerWaits(int? maxWaitMs, int timeoutMs, int sent)
+    {
+        var handler = new FakeHandler().Json("{}").Json(Matched);
+        using var client = new TopClient(Fixture.BaseUrl, "piole", Fixture.Golden, handler: handler);
+
+        await client.WaitForMatchAsync("duel", new JoinRequest { MaxWaitMs = maxWaitMs }, TimeSpan.FromMilliseconds(timeoutMs), Tick);
+
+        Assert.Equal(sent, Fixture.Json(handler.Bodies[0]).GetProperty("max_wait_ms").GetInt32());
+    }
 }

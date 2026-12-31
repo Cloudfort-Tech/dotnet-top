@@ -112,7 +112,7 @@ client per namespace and keep it; the pool is what makes that cheap.
 | `Cloudfort.Top/PlayerToken.cs` | local mint/verify/parse/sign of the `tp1.` token format |
 | `Cloudfort.Top/Ident.cs` | the service's id and game patterns, applied before a request leaves; `CleanUsername` |
 | `Cloudfort.Top/Exceptions.cs` | `TopException`, `ConfigException`, `ApiException`, `NetworkException` |
-| `Cloudfort.Top.Tests/` | the 96 xunit tests: routes, headers, bodies, token format, the search loop |
+| `Cloudfort.Top.Tests/` | the 107 xunit tests: routes, headers, bodies, token format, the search loop |
 | `Cloudfort.Top.Tools/` | a console driver used by the parity proof and a live smoke (`mint` / `verify` / `live`) |
 | `scripts/verify-token-parity.ps1` | the Go-verifier proof described below |
 
@@ -122,7 +122,7 @@ client per namespace and keep it; the pool is what makes that cheap.
 dotnet test
 ```
 
-96 tests, about half a second, no server and no network: the suite drives the client through a
+107 tests, about half a second, no server and no network: the suite drives the client through a
 stub `HttpMessageHandler` (`Cloudfort.Top.Tests/Support.cs`), so route paths, HTTP verbs, header names,
 request bodies and the whole `WaitForMatchAsync` loop are asserted offline. They double as the
 list of verified behaviors — anything the `docs/` pages claim about the SDK traces to one of

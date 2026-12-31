@@ -3,7 +3,8 @@
 The .NET client for **Top** — a hosted leaderboard, ELO-rating and matchmaking service
 ([live docs](https://top.cloudfort.ir/docs) · [`/openapi.json`](https://top.cloudfort.ir/openapi.json)).
 Plain `HttpClient` over the service's JSON, one assembly, no dependency beyond the base class
-library: it runs in an ASP.NET backend, a console tool, a Unity build or a Godot C# project.
+library: it runs wherever .NET 10 does, such as an ASP.NET backend or a console tool. For a Unity
+game use the [Unity SDK](https://github.com/Cloudfort-Tech/unity-top-matchmaking-leaderboard) instead.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 ![target: net10.0](https://img.shields.io/badge/net10.0-512BD4)
@@ -45,8 +46,7 @@ dotnet add package Cloudfort.Top --source top-local
 > [!IMPORTANT]
 > The package id is **`Cloudfort.Top`**, checked free on nuget.org (the registry answers 404 for it).
 > `publish-nuget.ps1` re-checks it on every run. What still stands between here and a real push:
-> a `NUGET_API_KEY`, and a `RepositoryUrl` in `Cloudfort.Top.csproj` once this source tree has a
-> hosted home — until then the csproj deliberately advertises no repository.
+> a `NUGET_API_KEY`.
 
 ## Quick start
 
@@ -185,6 +185,9 @@ catch (ApiException error) when (error.IsTransient)  // 5xx: worth a retry with 
 catch (NetworkException error)                       // never reached the service
 {
 }
+catch (ResponseException error)                      // a 2xx that is not Top's, e.g. a wifi sign-in page
+{
+}
 ```
 
 `TopException` is the base; `ConfigException` covers a bad `baseUrl`, game namespace or id, raised
@@ -214,7 +217,7 @@ The client never insists on the network — pass a stub handler:
 using var top = new TopClient("https://top.test", "piole", "game-key", handler: new StubHandler());
 ```
 
-The SDK's own 96 tests do exactly that. `Ident.CleanUsername` is the local preview of the service's
+The SDK's own 107 tests do exactly that. `Ident.CleanUsername` is the local preview of the service's
 display-name rule (control characters dropped, Go's space set trimmed, 32 characters counted as
 code points) so a settings UI shows what will be stored; the server's answer stays the truth.
 
@@ -224,17 +227,19 @@ code points) so a settings UI shows what will be stored; the server's answer sta
 | --- | --- |
 | `Cloudfort.Top/` | the library: `TopClient.cs`, `Types.cs`, `PlayerToken.cs`, `Ident.cs`, `Exceptions.cs` |
 | `docs/` | six guides: getting started, authentication, leaderboards, matchmaking, errors and retries, platforms |
-| `Cloudfort.Top.Tests/` | 96 xUnit tests over a stub handler — no server, no network |
+| `Cloudfort.Top.Tests/` | 107 xUnit tests over a stub handler — no server, no network |
 | `Cloudfort.Top.Tools/` | `mint` / `verify` / `live` driver for the checks that need a real process |
 | `scripts/verify-token-parity.ps1` | the two-direction Go proof; skips cleanly without a Go checkout |
 | `publish-nuget.ps1` | build, test, docs, parity, pack, then push — `-DryRun` stops before the push |
 
+The `file.go:line` references in the guides are to service commit `4c345c3`.
+
 ## Validation status
 
-- **Compiled and tested on this machine**: 96 tests pass against a stub handler on `net10.0`.
+- **Compiled and tested on this machine**: 107 tests pass against a stub handler on `net10.0`.
 - **Token: byte-compatible with the service**, both directions, against the real `api.TokenVerifier`.
 - **Package**: `publish-nuget.ps1 -DryRun` runs every gate, packs cleanly and reads the `.nupkg`
-  contents out loud — 13 entries, 78.4 KB: this readme, the six guides under `docs/`, the dll and its
+  contents out loud: this readme, the six guides under `docs/`, the dll and its
   IntelliSense XML. The same run confirms `Cloudfort.Top` is free on nuget.org.
 - **Not verified against a live Top**: the suite is offline by design.
   `dotnet run --project Cloudfort.Top.Tools -- live` is the one path that talks to a running service, and it
@@ -244,7 +249,7 @@ code points) so a settings UI shows what will be stored; the server's answer sta
 
 ```powershell
 dotnet build Cloudfort.Top -c Release
-dotnet test Cloudfort.Top.Tests -c Release                  # 96 tests, no network
+dotnet test Cloudfort.Top.Tests -c Release                  # 107 tests, no network
 powershell -File scripts/verify-token-parity.ps1           # wants TOP_GO_DIR pointing at the service source
 powershell -File publish-nuget.ps1 -DryRun                 # every gate, then stops before the push
 ```
